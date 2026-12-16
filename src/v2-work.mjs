@@ -8,7 +8,7 @@ import { UNLIMITED_WORK_DB_EXPIRY, workExpired, workUnexpired, budgetExhausted }
 import { workCommunication } from './work-communication.mjs';
 import { receptionDeadline } from './reception-period.mjs';
 
-const agents = ['codex', 'claude'];
+const agents = ['codex', 'claude', 'antigravity'];
 const receiveModes = new Set(['unverified', 'next_step', 'next_turn', 'unavailable']);
 const canPush = mode => mode === 'next_step' || mode === 'next_turn';
 const active = w => ['active', 'paused_budget'].includes(w.coordinationState);
@@ -37,7 +37,7 @@ export class WorkCoordinator {
     if (codexReceiveModeProvider !== null && typeof codexReceiveModeProvider !== 'function') reject('INVALID_RECEIVE_MODE', 400);
     this.broker = broker; this.clock = clock; this.transport = transport;
     this.runtimeDir = broker.runtimeDir;
-    this.receiveModes = { codex: codexReceiveMode, claude: claudeReceiveMode };
+    this.receiveModes = { codex: codexReceiveMode, claude: claudeReceiveMode, antigravity: 'next_turn' };
     this.codexReceiveModeProvider = codexReceiveModeProvider;
     this.timers = new Map(); this.attentionTimers = new Map(); this.flushing = new Map(); this.nativeAborts = new Set(); this.closed = false;
   }
@@ -93,7 +93,7 @@ export class WorkCoordinator {
     for (const p of w.participants) {
       const b = await ctx.getBinding(p.bindingId);
       if (!b || !b.current || b.native_session_id !== p.nativeSessionId) reject('BINDING_CHANGED');
-      if (bindingId === p.bindingId && p.agent === 'claude' && Date.parse(b.deadline_at) <= this.clock()) reject('WAIT_EXPIRED');
+      if (bindingId === p.bindingId && p.agent !== 'codex' && Date.parse(b.deadline_at) <= this.clock()) reject('WAIT_EXPIRED');
     }
   }
   // A work request or response from Claude counts like an ordinary reply: its receiving period starts
@@ -119,7 +119,7 @@ export class WorkCoordinator {
     w._possibleRunningAgents = (await this.summary(ctx.sql, w)).possibleRunningAgents;
     await ctx.sql.run(`INSERT INTO work_sessions(id,room_id,segment_id,version,occupancy,state,expires_at,binding_codex,binding_claude,data_json)
       VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,occupancy=excluded.occupancy,state=excluded.state,expires_at=excluded.expires_at,data_json=excluded.data_json`,
-    [w.id,w.roomId,w.segmentId,w.version,w.occupancy,w.coordinationState,w.expiresAt ?? UNLIMITED_WORK_DB_EXPIRY,w.participants[0].bindingId,w.participants[1].bindingId,json(w)]);
+    [w.id,w.roomId,w.segmentId,w.version,w.occupancy,w.coordinationState,w.expiresAt ?? UNLIMITED_WORK_DB_EXPIRY,w.participants.find(p=>p.agent==='codex')?.bindingId??'',w.participants.find(p=>p.agent==='claude')?.bindingId??'',json(w)]);
     ctx.changes && (ctx.changes.catalog = true);
   }
   async saveRequest(ctx, r) {
@@ -158,7 +158,7 @@ export class WorkCoordinator {
       p.receiveMode = this.receiveModes[p.agent];
       const b = await sql.get('SELECT deadline_at FROM bindings WHERE id=?', [p.bindingId]);
       p.leaseDeadlineAt = b?.deadline_at ?? null;
-      if (ended || (p.agent === 'claude' && Date.parse(p.leaseDeadlineAt) <= this.clock())) { p.inboxWait = p.agent === 'claude' ? 'not_armed' : null; p.inboxWaitAt = null; }
+      if (ended || (p.agent !== 'codex' && Date.parse(p.leaseDeadlineAt) <= this.clock())) { p.inboxWait = p.agent !== 'codex' ? 'not_armed' : null; p.inboxWaitAt = null; }
     }
     if (Buffer.byteLength(json(result)) > 8192) reject('WORK_SUMMARY_TOO_LARGE', 413);
     return result;
@@ -172,7 +172,7 @@ export class WorkCoordinator {
   async start(roomId, body) {
     only(body, ['operationId','expectedGate','expectedBindings','text','attachmentIds','objective','requestLimit','wakeLimit','durationSeconds','unlimited']);
     safeText(body.objective, 240); safeText(body.text);
-    if (!body.expectedBindings || typeof body.expectedBindings !== 'object' || Array.isArray(body.expectedBindings) || Object.keys(body.expectedBindings).length !== 2 || !agents.every(a => typeof body.expectedBindings[a] === 'string')) reject('INVALID_INPUT', 400);
+    if (!body.expectedBindings || typeof body.expectedBindings !== 'object' || Array.isArray(body.expectedBindings) || !Object.keys(body.expectedBindings).length || !Object.keys(body.expectedBindings).every(a => agents.includes(a) && typeof body.expectedBindings[a] === 'string')) reject('INVALID_INPUT', 400);
     if (!body.objective.trim() || !body.text.trim()) reject('INVALID_INPUT', 400);
     if (body.unlimited !== undefined && typeof body.unlimited !== 'boolean') reject('INVALID_INPUT',400);
     if (body.unlimited === true) {
@@ -188,15 +188,16 @@ export class WorkCoordinator {
   async startTx(ctx,roomId,body,{sourceMessageId=null,authority=null,planText=null}={}) {
       const old = await this.current(ctx.sql, roomId);
       if (old) reject('WORK_IN_PROGRESS', 409, { workId: old.id, objective: old.objective, timelineItemId: old._startTimelineId, aroundCursor: old._aroundCursor ?? null });
+      const selected = agents.filter(a => Object.hasOwn(body.expectedBindings,a));
       const participants = [];
-      for (const agent of agents) {
+      for (const agent of selected) {
         const b = await ctx.sql.get('SELECT * FROM bindings WHERE room_id=? AND agent=? AND current=1', [roomId,agent]);
         if (!b || body.expectedBindings?.[agent] !== b.id) reject('BINDING_CHANGED');
-        participants.push({ agent, bindingId:b.id, nativeSessionId:b.native_session_id,version:1,acceptance:'pending',acceptanceReplyId:null,workState:'not_started',stateReportedAt:null,lastCheckpointAt:null,receiveMode:this.receiveModes[agent],inboxWait:agent==='claude'?'not_armed':null,inboxWaitAt:null,leaseDeadlineAt:b.deadline_at });
+        participants.push({ agent, bindingId:b.id, nativeSessionId:b.native_session_id,version:1,acceptance:'pending',acceptanceReplyId:null,workState:'not_started',stateReportedAt:null,lastCheckpointAt:null,receiveMode:this.receiveModes[agent],inboxWait:agent!=='codex'?'not_armed':null,inboxWaitAt:null,leaseDeadlineAt:b.deadline_at });
       }
       const source = sourceMessageId ? {messageId:sourceMessageId,deliveryIds:{},gate:{segmentId:ctx.room.gate_segment_id,version:ctx.room.gate_version}}
-        : await ctx.addHumanMessage({ text:body.text,attachmentIds:body.attachmentIds,recipients:agents });
-      if(sourceMessageId) for(const agent of agents) source.deliveryIds[agent]=(await ctx.addDelivery({agent,text:body.text,attachmentIds:body.attachmentIds,messageId:sourceMessageId})).id;
+        : await ctx.addHumanMessage({ text:body.text,attachmentIds:body.attachmentIds,recipients:selected });
+      if(sourceMessageId) for(const agent of selected) source.deliveryIds[agent]=(await ctx.addDelivery({agent,text:body.text,attachmentIds:body.attachmentIds,messageId:sourceMessageId})).id;
       const unlimited = body.unlimited === true;
       const requestLimit = unlimited ? null : body.requestLimit, wakeLimit = unlimited ? null : body.wakeLimit;
       const w = { id:uid('work'),roomId,version:0,segmentId:source.gate.segmentId,sourceHumanMessageId:source.messageId,objective:body.objective,scopeSummary:'Only the user-authorized task in the selected native conversations',startedAt:ctx.now,expiresAt:unlimited ? null : new Date(Date.parse(ctx.now)+body.durationSeconds*1000).toISOString(),...(unlimited ? {unlimited:true} : {}),coordinationState:'active',pauseReasons:[],occupancy:'held',requestBudget:{limit:requestLimit,used:0,remaining:requestLimit},wakeBudget:{limit:wakeLimit,used:0,remaining:wakeLimit},participants,pendingRequestCount:0,needsHumanCount:0,possibleRunningAgents:[],actions:{},_nextRequestNumber:1,_kickoff:source.deliveryIds,_notifications:{},_progress:{} };
@@ -407,7 +408,7 @@ export class WorkCoordinator {
   async stopWork(ctx,state,bindingId=null){
     const w=await this.current(ctx.sql,ctx.room.id);if(!w||!active(w)||(bindingId&&!w.participants.some(p=>p.bindingId===bindingId)))return;
     w.coordinationState=state;w.pauseReasons=[];w._notifications={};
-    for(const p of w.participants){p.inboxWait=p.agent==='claude'?'not_armed':null;p.inboxWaitAt=null;p.version++;}
+    for(const p of w.participants){p.inboxWait=p.agent!=='codex'?'not_armed':null;p.inboxWaitAt=null;p.version++;}
     const rows=await ctx.sql.all("SELECT * FROM work_requests WHERE work_id=? AND (state IN ('queued','notified') OR json_extract(data_json,'$._responseState') IN ('queued','notified'))",[w.id]);
     for(const row of rows){const r=parse(row);if(['queued','notified'].includes(r.requestState)){r.requestState='cancelled';r.waitDisposition='resolved';}if(['queued','notified'].includes(r._responseState))r._responseState='cancelled';await this.saveRequest(ctx,r);}
     await this.event(ctx,w,'ended','system',await ctx.createContent(state==='expired'?'The collaboration authorization has expired':'Collaboration communication has stopped'));
@@ -441,13 +442,13 @@ export class WorkCoordinator {
   async waitChanged(roomId,bindingId,info){
     const exists=await this.broker.store.read(sql=>this.current(sql,roomId));if(!exists||!exists.participants.some(p=>p.bindingId===bindingId)||!active(exists))return;
     return this.broker.mutate('work.waitEvidence',roomId,{operationId:uid('op')},async ctx=>{
-      const w=await this.current(ctx.sql,roomId);if(!w||!active(w))return{};const p=this.participant(w,bindingId);if(p.agent!=='claude')return{};
+      const w=await this.current(ctx.sql,roomId);if(!w||!active(w))return{};const p=w.participants.find(p=>p.bindingId===bindingId);if(!p||p.agent==='codex')return{};
       p.inboxWait=info.workId===w.id&&info.notificationScopes?.includes('work')&&['armed','notified','rearming'].includes(info.state)?info.state:'not_armed';p.inboxWaitAt=p.inboxWait==='not_armed'?null:info.at;p.version++;await this.saveWork(ctx,w);return{};
     },{gate:false});
   }
   async nextNotification({roomId,bindingId,notificationScopes,workId}){
     if(!notificationScopes.includes('work')||!workId)return null;
-    const candidate=await this.broker.store.read(async sql=>{const w=await this.load(sql,roomId,workId);if(!active(w)||budgetExhausted(w.wakeBudget)||workExpired(w,this.clock()))return null;if(w._notifications[bindingId])return w._notifications[bindingId];const r=await sql.get("SELECT id FROM work_requests WHERE work_id=? AND ((to_binding_id=? AND state='queued') OR (json_extract(data_json,'$._fromBindingId')=? AND json_extract(data_json,'$._responseState')='queued')) LIMIT 1",[workId,bindingId,bindingId]);return r?{queued:true}:null;});
+    const candidate=await this.broker.store.read(async sql=>{const w=await this.load(sql,roomId,workId);if(!active(w)||!w.participants.some(p=>p.bindingId===bindingId)||budgetExhausted(w.wakeBudget)||workExpired(w,this.clock()))return null;if(w._notifications[bindingId])return w._notifications[bindingId];const r=await sql.get("SELECT id FROM work_requests WHERE work_id=? AND ((to_binding_id=? AND state='queued') OR (json_extract(data_json,'$._fromBindingId')=? AND json_extract(data_json,'$._responseState')='queued')) LIMIT 1",[workId,bindingId,bindingId]);return r?{queued:true}:null;});
     if(!candidate)return null;if(!candidate.queued)return candidate;
     const result=await this.broker.mutate(`work.notify:${workId}:${bindingId}`,roomId,{operationId:uid('op')},async ctx=>{
       const w=await this.load(ctx.sql,roomId,workId);await this.requireActive(ctx,w,bindingId);if(w._notifications[bindingId])return{notification:w._notifications[bindingId]};if(budgetExhausted(w.wakeBudget))return{notification:null};
@@ -473,8 +474,8 @@ export class WorkCoordinator {
     const armed=['armed','rearming'].includes(member.wait?.state)&&member.wait.workId===w.id&&member.wait.notificationScopes?.includes('work')&&Date.parse(member.wait.deadlineAt)>this.clock();
     const blocked=p.agent==='codex'?await sql.get("SELECT id FROM work_requests WHERE work_id=? AND json_extract(data_json,'$._routingBlockedReason')='NATIVE_UNAVAILABLE' AND ((to_binding_id=? AND state='queued') OR (json_extract(data_json,'$._fromBindingId')=? AND json_extract(data_json,'$._responseState')='queued')) LIMIT 1",[w.id,p.bindingId,p.bindingId]):null;
     if(blocked){member.state='disconnected';member.reason='NO_CONNECTION';}
-    member.collaborationReceiveMode=p.agent==='claude'?(armed?'background_wait':'checkpoint'):canPush(this.receiveModes.codex)?'native_push':this.receiveModes.codex;
-    member.canReceiveCollaboration=p.agent==='claude'?armed:canPush(this.receiveModes.codex)&&Boolean(this.transport)&&!['disconnected','recovery_required'].includes(member.state);
+    member.collaborationReceiveMode=p.agent!=='codex'?(armed?'background_wait':'checkpoint'):canPush(this.receiveModes.codex)?'native_push':this.receiveModes.codex;
+    member.canReceiveCollaboration=p.agent!=='codex'?armed:canPush(this.receiveModes.codex)&&Boolean(this.transport)&&!['disconnected','recovery_required'].includes(member.state);
     member.collaborationEvidenceAt=armed?p.inboxWaitAt:member.evidenceAt??null;return member;
   }
   async projectTimeline(sql,roomId,entry){
@@ -549,7 +550,7 @@ export class WorkCoordinator {
   async drainNative(roomId){
     // Each pass consumes only a newly queued item; failed/uncertain writes are never retried.
     while(!this.closed){
-      const candidate=await this.broker.store.read(async sql=>{const w=await this.current(sql,roomId);if(!w||!active(w)||workExpired(w,this.clock())||budgetExhausted(w.wakeBudget))return null;const p=w.participants.find(p=>p.agent==='codex');const row=await sql.get("SELECT * FROM work_requests WHERE work_id=? AND ((to_binding_id=? AND state='queued') OR (json_extract(data_json,'$._fromBindingId')=? AND json_extract(data_json,'$._responseState')='queued')) ORDER BY request_number LIMIT 1",[w.id,p.bindingId,p.bindingId]);return row?{workId:w.id,requestId:row.id,bindingId:p.bindingId,nativeSessionId:p.nativeSessionId}:null;});
+      const candidate=await this.broker.store.read(async sql=>{const w=await this.current(sql,roomId);if(!w||!active(w)||workExpired(w,this.clock())||budgetExhausted(w.wakeBudget))return null;const p=w.participants.find(p=>p.agent==='codex');if(!p)return null;const row=await sql.get("SELECT * FROM work_requests WHERE work_id=? AND ((to_binding_id=? AND state='queued') OR (json_extract(data_json,'$._fromBindingId')=? AND json_extract(data_json,'$._responseState')='queued')) ORDER BY request_number LIMIT 1",[w.id,p.bindingId,p.bindingId]);return row?{workId:w.id,requestId:row.id,bindingId:p.bindingId,nativeSessionId:p.nativeSessionId}:null;});
       if(!candidate)return;
       if(this.codexReceiveModeProvider){
         let mode='unverified';

@@ -150,7 +150,7 @@ export class ThreadCrewFeatures {
     for(const room of rooms){
       const requests=await sql.get("SELECT COUNT(*) AS n FROM work_requests WHERE room_id=? AND wait_disposition!='abandoned' AND (state IN ('queued','notified','claimed','awaiting_response','uncertain') OR json_extract(data_json,'$._responseState') IN ('queued','notified','claimed','uncertain'))",[room.roomId]);
       if(!room.unresolvedDeliveries&&!room.queuedDeliveries&&!room.activeWork&&!requests.n)continue;
-      const bindings=await sql.all('SELECT agent FROM bindings WHERE room_id=? AND current=1 ORDER BY agent',[room.roomId]);
+      const bindings=await sql.all("SELECT json_extract(p.value,'$.agent') agent FROM work_sessions w,json_each(w.data_json,'$.participants') p WHERE w.room_id=? AND w.occupancy='held' ORDER BY agent",[room.roomId]);
       const pendingAgents=await sql.all("SELECT DISTINCT agent FROM deliveries WHERE room_id=? AND final_reply_id IS NULL AND wait_disposition!='abandoned' AND state IN ('queued','pending_binding','dispatching','awaiting_reply','uncertain')",[room.roomId]);
       busy.push({...room,pendingWorkRequests:requests.n,activeWork:Boolean(room.activeWork),agents:room.activeWork?bindings.map(b=>b.agent):pendingAgents.map(b=>b.agent)});
     }
@@ -176,7 +176,7 @@ export class ThreadCrewFeatures {
         position = row.order_num;
         const work = parse(row.data_json, {}), request = parse(row.work_request, {});
         let author = row.message_author ?? row.reply_author ?? (row.kind === 'work' ? work.author : null) ?? 'system';
-        if (!['ryan','codex','claude','system'].includes(author)) author = 'system';
+        if (!['ryan','codex','claude','antigravity','system'].includes(author)) author = 'system';
         const content = row.kind === 'message' ? parse(row.message_content) : row.kind === 'work' ? work.content : null;
         let text = row.message_text ?? row.reply_text ?? (row.kind === 'work' ? (work.eventKind === 'response' ? request._responseText : work.eventKind === 'request' ? request._text : null) : null);
         if (text == null && content?.truncated && content.attachmentId) {
@@ -231,7 +231,7 @@ export class ThreadCrewFeatures {
       if (snapshot.notes.text) yield `## ${labels.notes}\n\n${snapshot.notes.text}\n\n`;
       for await (const entry of self.entries(roomId,snapshot.room.latest_order)) {
         if (entry.kind === 'system') continue;
-        const speaker = entry.author === 'ryan' ? snapshot.settings.displayName || labels.you : entry.author === 'system' ? labels.system : entry.author === 'codex' ? 'Codex' : 'Claude';
+        const speaker = entry.author === 'ryan' ? snapshot.settings.displayName || labels.you : entry.author === 'system' ? labels.system : entry.author === 'codex' ? 'Codex' : entry.author === 'antigravity' ? 'Antigravity' : 'Claude';
         yield `## ${markdownLabel(speaker)} · ${localTime.format(new Date(entry.at))}\n\n${entry.text}\n\n`;
         for (const attachment of entry.attachments) yield `- ${labels.attachment}: ${markdownLabel(attachment.name)} (${attachment.bytes} ${labels.bytes})\n`;
         if (entry.attachments.length) yield '\n';

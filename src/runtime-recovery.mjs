@@ -8,7 +8,7 @@ import { openStore } from './broker-storage.mjs';
 
 const ROOT_FILES = ['broker-state.lock', 'broker-state.jsonl', 'v2-state.sqlite',
   'v2-state.sqlite-wal', 'v2-state.sqlite-shm', 'connection-codex.json',
-  'connection-claude.json', 'agent-bindings.json', 'migration-manifests.jsonl',
+  'connection-claude.json', 'connection-antigravity.json', 'agent-bindings.json', 'migration-manifests.jsonl',
   'native-receive-proof.json'];
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
 function fail(code) { throw Object.assign(new Error(code), { code }); }
@@ -132,7 +132,7 @@ async function validateCopy(raw, validation, manifest) {
     await backup(db, join(validation, 'verified.sqlite'));
     await syncFile(join(validation, 'verified.sqlite'));
   } finally { db.close(); }
-  for (const role of ['codex', 'claude']) {
+  for (const role of ['codex', 'claude', 'antigravity']) {
     const file = join(raw, `connection-${role}.json`);
     if (await optionalStat(file)) {
       const descriptor = JSON.parse(await fs.readFile(file, 'utf8'));

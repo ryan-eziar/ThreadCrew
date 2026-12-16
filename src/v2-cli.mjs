@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const VERSION = 'agent-chat.window.v2';
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
-const ROLES = new Set(['codex', 'claude']);
+const ROLES = new Set(['codex', 'claude', 'antigravity']);
 const COMMANDS = {
   join: ['room', 'as', 'session', 'label', 'renew', 'reconnect', 'expected-binding', 'gate-segment', 'gate-version', 'join-version'],
   wait: ['room', 'as', 'binding', 'request', 'work', 'scope', 'window-ms'],
@@ -170,7 +170,7 @@ function rejectOperation(runtime,bindingId,operationId,cause){
 export async function runV2Cli(args, { stdout = text => process.stdout.write(text), signal, projectDir = resolve(import.meta.dirname, '..'), runtimeDir } = {}) {
   const parsed = argsOf(args, projectDir, runtimeDir); const { command, flags, runtime } = parsed;
   const print = value => { stdout(`${JSON.stringify(value, null, 2)}\n`); return value; };
-  const role = flags.as; if (!ROLES.has(role)) throw error('INVALID_INPUT', '--as must be codex or claude.');
+  const role = flags.as; if (!ROLES.has(role)) throw error('INVALID_INPUT', '--as must be codex, claude or antigravity.');
   const roomId = validId(flags.room, '--room'); const connection = descriptor(runtime, role);
   const route = `/agent/v2/rooms/${encodeURIComponent(roomId)}`;
   if (command === 'join') {
@@ -204,7 +204,7 @@ export async function runV2Cli(args, { stdout = text => process.stdout.write(tex
       atomicJson(join(folder,`${createHash('sha256').update(nativeSessionId).digest('hex')}.json`),
         {schema:1,nativeSessionId,roomId,bindingId:result.bindingId,agent:role,projectDir:resolve(projectDir),runtimeDir:runtime});
     }
-    return print({ ...safe, next: `node chat.mjs ${role === 'claude' ? 'wait' : 'status'} --room ${roomId} --as ${role} --binding ${result.bindingId}` });
+    return print({ ...safe, next: `node chat.mjs ${role !== 'codex' ? 'wait' : 'status'} --room ${roomId} --as ${role} --binding ${result.bindingId}` });
   }
   const bindingId = validId(flags.binding, '--binding');
   let state = withState(runtime, bindingId, current => ({ value: current }));
@@ -223,7 +223,7 @@ export async function runV2Cli(args, { stdout = text => process.stdout.write(tex
   if (command === 'resume') return print(verifyIdentity(await call('resume'), state, roomId, { native: true }));
   if(command==='start-context')return print(await call('start-context'));
   if (command === 'wait') {
-    if (role !== 'claude') throw error('INVALID_INPUT', 'Codex uses native push.');
+    if (role === 'codex') throw error('INVALID_INPUT', 'Codex uses native push.');
     const scope = flags.scope ?? 'ordinary';
     if (!['ordinary', 'work', 'all'].includes(scope)) throw error('INVALID_INPUT', '--scope must be ordinary, work, or all.');
     if ((scope !== 'ordinary') !== Boolean(flags.work)) throw error('INVALID_INPUT', '--scope work or all requires --work; ordinary wait must omit --work.');
@@ -233,6 +233,7 @@ export async function runV2Cli(args, { stdout = text => process.stdout.write(tex
       const requestId = flags.request ? validId(flags.request, '--request') : current.pendingWait?.requestId ?? randomUUID();
       const proposed = { requestId, notificationScopes: scope === 'all' ? ['ordinary', 'work'] : [scope],
         ...(flags.work ? { workId: validId(flags.work, '--work') } : {}), ...(windowMs === undefined ? {} : { windowMs }) };
+      if (role==='antigravity' && current.pendingWait && current.pendingWait.workId!==proposed.workId)current.pendingWait=null;
       if (current.pendingWait && JSON.stringify(current.pendingWait) !== JSON.stringify(proposed)) throw error('ID_CONFLICT', 'Retry the pending wait with its original IDs and scope.');
       current.pendingWait = proposed; return { state: current, value: proposed };
     });
@@ -265,8 +266,12 @@ export async function runV2Cli(args, { stdout = text => process.stdout.write(tex
     return print(result);
   }
   if (command === 'read') {
-    if (role !== 'claude') throw error('INVALID_INPUT', 'Codex uses native push.');
+    if (role === 'codex') throw error('INVALID_INPUT', 'Codex uses native push.');
     const body = withState(runtime, bindingId, current => {
+      if (role==='antigravity' && current.pendingRead && flags.batch && current.pendingRead.batchId!==flags.batch) {
+        // A new broker batch supersedes a stopped/abandoned claim. The sidecar checks resume first.
+        current.pendingRead=null;
+      }
       if (current.pendingRead) {
         for (const [flag, field] of [['request', 'requestId'], ['batch', 'batchId'], ['claim', 'claimId']])
           if (flags[flag] !== undefined && flags[flag] !== current.pendingRead[field]) throw error('ID_CONFLICT', 'Retry the pending read with original IDs.');
@@ -298,7 +303,7 @@ export async function runV2Cli(args, { stdout = text => process.stdout.write(tex
     if(flags.format!==undefined&&!['plain','markdown'].includes(flags.format))throw error('INVALID_INPUT','--format must be plain or markdown.');
     const body = withState(runtime, bindingId, current => {
       const claimId = flags.claim ? validId(flags.claim, '--claim') : current.claims[deliveryId]?.claimId ?? null;
-      if (role === 'claude' && claimId === null) throw error('CLAIM_REQUIRED', 'Read the exact delivery first.');
+      if (role !== 'codex' && claimId === null) throw error('CLAIM_REQUIRED', 'Read the exact delivery first.');
       const request = { deliveryId, claimId, text, attachmentIds: arrayFile(flags['attachments-file'],true), done: flags.done ?? false, ...(flags.format?{format:flags.format}:{}) };
       const previous = current.posts[deliveryId];
       if (previous && JSON.stringify(previous.request) !== JSON.stringify(request)) throw error('ID_CONFLICT', 'A different final is already saved for this delivery.');
@@ -344,7 +349,19 @@ export async function runV2Cli(args, { stdout = text => process.stdout.write(tex
     commitOperation(runtime,bindingId,body.operationId);return print(result);
   }
   const workId = validId(flags.work, '--work');
-  if(command==='work-status'){const result=await call(`work/${encodeURIComponent(workId)}/status`);if(result.workId!==workId)throw error('INVALID_RESPONSE','Work status belongs to another task.');if(result.communication?.peerRequestArgs)result.communication.peerRequestArgs=['node',join(projectDir,'chat.mjs'),...result.communication.peerRequestArgs,'--runtime-dir',runtime];return print(result);}
+  function addCommands(result) {
+    const c=result.communication;
+    if(!c?.peerRequestArgs)return result;
+    const command=args=>['node',join(projectDir,'chat.mjs'),...args,'--runtime-dir',runtime];
+    for(const peer of c.peers??[])peer.requestArgs=command(c.peerRequestArgs.map(x=>x===c.peerBindingId?peer.bindingId:x));
+    c.peerRequestArgs=command(c.peerRequestArgs);
+    return result;
+  }
+  if(command==='work-status'){
+    const result=await call('work/'+encodeURIComponent(workId)+'/status');
+    if(result.workId!==workId)throw error('INVALID_RESPONSE','Work status belongs to another task.');
+    return print(addCommands(result));
+  }
   const workRoute = `work/${encodeURIComponent(workId)}/${WORK_PATHS[command]}`;
   const opKey = `${command}:${workId}${flags.request ? `:${validId(flags.request, '--request')}` : ''}${flags.delivery ? `:${validId(flags.delivery, '--delivery')}` : ''}`;
   const body = operation(runtime, bindingId, opKey, flags.op, current => {
@@ -373,7 +390,12 @@ export async function runV2Cli(args, { stdout = text => process.stdout.write(tex
   if (['work-received', 'work-response'].includes(command) && result.requestId !== undefined && result.requestId !== body.requestId)
     throw error('INVALID_RESPONSE', 'Work result belongs to another request.');
   commitOperation(runtime, bindingId, body.operationId);
-  if(result.communication?.peerRequestArgs)result.communication.peerRequestArgs=['node',join(projectDir,'chat.mjs'),...result.communication.peerRequestArgs,'--runtime-dir',runtime];
+  if(command==='work-accept' && role!=='codex') withState(runtime,bindingId,current=>{
+    if(current.pendingRead && (current.pendingRead.claimId===body.claimId || current.claims[body.deliveryId]?.requestId===current.pendingRead.requestId)) current.pendingRead=null;
+    if(current.claims[body.deliveryId]) current.claims[body.deliveryId].finalPosted=true;
+    return {state:current,value:null};
+  });
+  addCommands(result);
   if (role === 'claude' && ['work-accept', 'work-received', 'work-response'].includes(command)
       && ['active', 'paused_budget'].includes(result.work?.coordinationState)
       && workUnexpired(result.work, Date.now())) {

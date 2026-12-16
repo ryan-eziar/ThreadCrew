@@ -1,24 +1,24 @@
 # ThreadCrew
 
-**One local room for you, Claude Code and Codex.** · [中文说明](README.zh-CN.md)
+**One local room for you, Claude Code, Codex and Google Antigravity.** · [中文说明](README.zh-CN.md)
 
 [![ThreadCrew in 45 seconds: play the video](docs/media/threadcrew-poster.png)](https://github.com/ryan-eziar/ThreadCrew/releases/download/v0.2.0/threadcrew-main.mp4)
 
-ThreadCrew is a small group chat that runs on your own computer. You talk to Claude Code and
-Codex in one window, their answers arrive side by side, and when a job needs both of them they
+ThreadCrew is a small group chat that runs on your own computer. You talk to Claude Code, Antigravity and
+Codex in one window, their answers arrive side by side, and when a job needs multiple agents they
 can ask each other for work and reviews directly. The agents keep working in the sessions you
 already use, with their own tools, projects and permissions. ThreadCrew only passes messages
 between them on your machine: it never calls a model API itself and needs no API key.
 
-> Early release (0.3.7). Made for Windows 10 and 11; verified so far on Windows 11 with Node.js 22 and 24.
+> Early release (0.4.0). Made for Windows 10 and 11; verified so far on Windows 11 with Node.js 22 and 24.
 
 ## What you can do
 
-### Ask both agents at once
+### Choose who receives each message
 
 ![A room: one question, with the answers from Codex and Claude underneath](docs/media/screenshot-room.png)
 
-Send a message to both agents, or type `@` to pick one. Each answer appears under your message with
+Use the recipient buttons or type `@`. Codex and Claude are selected by default. Each answer appears under your message with
 its delivery state, and every project or topic gets its own room and history.
 
 ### Discuss first
@@ -26,7 +26,7 @@ its delivery state, and every project or topic gets its own room and history.
 ![Let them discuss: choose the rounds, then start](docs/media/screenshot-discuss.png)
 
 New requirements are discussed first; the agents change things once you approve, in your own words
-or with a kickoff. Once both have answered, **Let them discuss** (beside Kick off) lets each see the
+or with a kickoff. For a message addressed to Codex and Claude only, once both have answered, **Let them discuss** (beside Kick off) lets each see the
 other's answer and reply, for up to three rounds. If your message already says to go ahead once they
 agree, both confirm the same plan and the room starts a work session by itself, with the standard
 budget; you can stop it at any time.
@@ -35,7 +35,7 @@ budget; you can stop it at any time.
 
 ![A work session: the budget in the header, a review request and its answer](docs/media/screenshot-work.png)
 
-**Kick off** gives the two a goal, a budget and a time limit, or starts from the one agent plan you
+**Kick off** gives the selected agents a goal, a budget and a time limit, or starts from the one agent plan you
 agree with. They then ask each other for work and reviews directly and report progress in the room.
 The header shows the requests, wake-ups and time left, each with a **+** to add more. **Stop** cancels whatever has not been
 delivered yet; an answer already being written is stopped in the agent's own app.
@@ -70,7 +70,7 @@ session, it lists exactly what that agent still has to answer.
   checks the version and the built-in SQLite support before it starts, and says what to install if
   something is missing.
 - Claude Code (the Code tab of the Claude desktop app, or the terminal) and the Codex desktop app,
-  each signed in with your own account. One of them is enough to start.
+  or Google Antigravity Desktop for Windows. Sign in to the apps you use. One agent is enough.
 
 ## Install and start
 
@@ -103,14 +103,19 @@ invalid data still stops startup for inspection; do not manually delete lock or 
 
 ## Connect your agents
 
+**New in 0.4.0** — Click **Kick off** and use the participant buttons below the message to choose one, two or all three agents. Only the selected sessions receive the task. The selection stays fixed for that task. Stop and release before changing the team. **Let them discuss** and mutual plan confirmation remain specific to Codex and Claude.
+
+For Antigravity, use the [desktop connection guide](docs/ANTIGRAVITY.md). The copied command enables a local Google Sidecar for one existing top-level conversation. Run it from the conversation's workspace root. Messages and replies use a Git-ignored `.threadcrew-inbox/` folder in that workspace. Keep this folder private.
+
+
 1. Create a room with **New room**.
-2. The room shows a card for Claude Code and one for Codex. Click **Copy join line** on a card and
+2. The room shows a card for each agent. Click **Copy join line** on a card and
    paste the line into the session you want to use, for example the Claude Code session that
-   already has your project open. You can copy both lines at once: one agent joining first does not
+   already has your project open. You can copy multiple lines at once: one agent joining first does not
    spoil the other's line.
 3. The session joins by itself. The join line tells it to read `docs/AGENT_PROTOCOL.md` first, so
    even a brand-new session knows how to receive and answer.
-4. When both cards show as connected, write your first message.
+4. When the selected agents show as connected, write your first message.
 
 A session sits in one room at a time; different rooms can use different sessions.
 
@@ -146,8 +151,8 @@ agents stay joined.
 - Codex joins through an unofficial adapter for the Codex desktop app. It relies on how that app
   works today and may stop working after a Codex update. Whether Codex receives messages is checked
   on each installation, and the window says so when it does not.
-- Neither Anthropic nor OpenAI makes, endorses or supports ThreadCrew, and nothing here promises that
-  it will keep working with future versions of either app.
+- None of Google, Anthropic or OpenAI makes, endorses or supports ThreadCrew, and nothing here promises that
+  it will keep working with future versions of these apps.
 
 ### Optional: a recovery hook for Codex
 

@@ -2,10 +2,13 @@ export const WORK_COMMUNICATION_INSTRUCTION = 'PEER COMMUNICATION: send work-req
 
 export function workCommunication(work, bindingId) {
   const sender=work.participants.find(p=>p.bindingId===bindingId);
-  const peer=work.participants.find(p=>p.bindingId!==bindingId);
-  if(!sender||!peer)throw Object.assign(new Error('Work participant unavailable'),{code:'WORK_SCOPE_UNAVAILABLE'});
+  const peers=work.participants.filter(p=>p.bindingId!==bindingId);
+  const peer=peers[0];
+  if(!sender)throw Object.assign(new Error('Work participant unavailable'),{code:'WORK_SCOPE_UNAVAILABLE'});
+  if(!peer)return {instruction:'Solo task. Report completion with work-state. No peer is authorized.',peers:[],displayUpdatesDeliveredToPeer:false};
   return {
-    instruction:WORK_COMMUNICATION_INSTRUCTION,
+    peers:peers.map(({agent,bindingId})=>({agent,bindingId})),
+    instruction:WORK_COMMUNICATION_INSTRUCTION + (peers.length>1 ? ' Choose the intended recipient from peers and set --to-binding accordingly.' : ''),
     peerAgent:peer.agent,peerBindingId:peer.bindingId,
     peerRequestArgs:['work-request','--room',work.roomId,'--as',sender.agent,'--binding',sender.bindingId,'--work',work.id,'--to-binding',peer.bindingId,'--kind','handoff','--file','MESSAGE_FILE','--op','OPERATION_ID'],
     requestKinds:['handoff','review_request','blocker'],

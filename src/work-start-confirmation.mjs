@@ -54,6 +54,7 @@ export async function confirmStart(coordinator,roomId,bindingId,body){
     if(!await isCurrent(ctx.sql,ctx.room,identity))reject('START_CONFIRMATION_EXPIRED');
     if(await coordinator.current(ctx.sql,roomId))reject('WORK_IN_PROGRESS');
     const source=await currentSource(ctx.sql,roomId);
+    if(JSON.parse(source.recipients_json).includes('antigravity'))reject('SOURCE_NOT_DELIVERED');
     if(source.author!=='ryan'||source.segment_id!==ctx.room.gate_segment_id)reject('SOURCE_NOT_HUMAN');
     if(await ctx.sql.get("SELECT id FROM work_sessions WHERE room_id=? AND json_extract(data_json,'$.sourceHumanMessageId')=?",[roomId,source.id]))reject('KICKOFF_MESSAGE');
     // Use persisted original deliveries, never text supplied by a peer as authority.

@@ -1,3 +1,7 @@
+# Participant selection in 0.4.0
+
+Manual Kick off authorizes only the selected bindings. For a solo task, do the work and report completion without contacting peers. For two or three participants, run work-status and select the intended recipient from communication.peers. Use that entry’s requestArgs and send separate requests only when needed. State and progress updates never deliver messages. Antigravity uses the desktop sidecar described in [ANTIGRAVITY.md](ANTIGRAVITY.md). The sidecar owns its waits, claims and reply files. Do not start a parallel waiter. Pair discussion and mutual confirmation remain limited to Codex and Claude.
+
 # Agent entry: use the existing native conversation
 
 This is the current short operating guide for a new Codex Desktop or Claude

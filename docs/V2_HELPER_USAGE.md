@@ -1,6 +1,8 @@
 # v2 native-session helper
 
-`src/v2-cli.mjs` exports `runV2Cli(args, { stdout, signal, projectDir, runtimeDir })`. The parent `chat.mjs` launcher dispatches v2 commands to it. Every v2 command requires an explicit `--room`; no selected window room or recent room is inferred. The helper uses `runtime/connection-{codex|claude}.json` with `apiVersion=agent-chat.window.v2`, `workspaceId`, `instanceId`, loopback `baseUrl`, and agent enrollment token. A binding's credential is stored under the same SHA-256 binding-ID client filename as v1, in a separate `v2` member so existing v1 late-final data is retained. Do not replace the v1 descriptor until its late-post compatibility route is provided by the parent launcher.
+See [Antigravity setup](ANTIGRAVITY.md) for its connect and disconnect commands. For manual Kick off, expectedBindings contains exactly the one, two or three selected role IDs and current binding IDs. Use work-status to list authorized peers and their requestArgs. Do not assume a second participant exists.
+
+`src/v2-cli.mjs` exports `runV2Cli(args, { stdout, signal, projectDir, runtimeDir })`. The parent `chat.mjs` launcher dispatches v2 commands to it. Every v2 command requires an explicit `--room`; no selected window room or recent room is inferred. The helper uses `runtime/connection-{codex|claude|antigravity}.json` with `apiVersion=agent-chat.window.v2`, `workspaceId`, `instanceId`, loopback `baseUrl`, and agent enrollment token. A binding's credential is stored under the same SHA-256 binding-ID client filename as v1, in a separate `v2` member so existing v1 late-final data is retained. Do not replace the v1 descriptor until its late-post compatibility route is provided by the parent launcher.
 
 ```text
 node chat.mjs join --room ROOM --as claude --session EXACT_NATIVE_ID --expected-binding null --gate-segment SEGMENT --gate-version 4

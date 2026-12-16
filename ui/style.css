@@ -1077,3 +1077,9 @@ a.btn { text-decoration: none; }
 
 /* The first start: create a room right from the empty window (the list may be off screen). */
 .empty-action { display: inline-flex; align-items: center; gap: 8px; height: 44px; margin-top: 20px; padding: 0 22px; border-radius: 16px; }
+
+.av-antigravity { color: #6486eb; font-weight: 800; }
+.connect-cards { grid-template-columns: repeat(auto-fit,minmax(min(190px,100%),1fr)); }
+@media(max-width:1150px){ .members .member-state { display:none } .composer-bar { flex-wrap:wrap } }
+@media(max-width:850px){ .members .member strong { display:none } .recipients { flex-wrap:wrap } }
+@media(max-width:640px){ .recipients { order:-1; flex-basis:100% } .to {font-size:12px} }

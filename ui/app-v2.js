@@ -9,10 +9,10 @@
   const t = I18N ? I18N.t : (zh, ...args) => zh.replace(/\{(\d+)\}/g, (m, k) => (args[k] == null ? '' : String(args[k])));
   const EN_UI = Boolean(I18N && I18N.lang === 'en');
 
-  const AGENTS = ['codex', 'claude'];
+  const AGENTS = ['codex', 'claude', 'antigravity'];
   const PRODUCT = 'ThreadCrew';
   const REPO_URL = 'https://github.com/ryan-eziar/ThreadCrew';
-  const NAMES = { codex: 'Codex', claude: 'Claude', system: t('系统') };
+  const NAMES = { codex: 'Codex', claude: 'Claude', antigravity: 'Antigravity', system: t('系统') };
   // The person at this window ("ryan" stays the human role's internal ID): the display name from
   // the settings, or "You" when none is set.
   Object.defineProperty(NAMES, 'ryan', { enumerable: true, get: () => humanName() });
@@ -127,7 +127,7 @@
     }
     return svg;
   }
-  const AVATAR = { codex: '>_', claude: '✳' };
+  const AVATAR = { codex: '>_', claude: '✳', antigravity: '△' };
   const avatar = (agent, size = '') => h('span', { class: `av av-${agent}${size ? ` av-${size}` : ''}`, 'aria-hidden': 'true' }, AVATAR[agent]);
 
   function mediaTypeFor(name) {
@@ -362,6 +362,7 @@
   // session ID first. The room name stays in the sentence, never in the command.
   function reconnectLine(m) {
     const hint = m.reconnectHint;
+    if (m.agent === 'antigravity') return joinLine({...m,joinHint:hint}, true);
     const quote = (p) => `"${p}"`;
     const cmd = [`node ${quote(hint.helperPath)} join`, `--room ${hint.roomId}`, `--as ${m.agent}`,
       `--session ${t('<你当前原生会话的 ID>')}`, `--expected-binding ${hint.expectedBindingId}`, `--gate-segment ${hint.expectedGate.segmentId}`,
@@ -502,7 +503,7 @@
     mention: null,             // open @ menu: { start, query, items, active }
     jumping: false,            // walking back to the start of the conversation
     sidebarOpen: false,
-    composer: { to: new Set(AGENTS), toTouched: false, composing: false, compositionEndedAt: 0, work: false, preset: 'standard', hours: 10, stopGuardUntil: 0, discussOpen: false, discussTarget: null },
+    composer: { to: new Set(['codex','claude']), toTouched: false, composing: false, compositionEndedAt: 0, work: false, preset: 'standard', hours: 10, stopGuardUntil: 0, discussOpen: false, discussTarget: null },
     rounds: 3,
     settings: { version: null, displayName: '' }, // from GET /settings; settingsOk false when the broker has none
     settingsOk: null,
@@ -1032,6 +1033,9 @@
     if (roomStream) { roomStream.close(); roomStream = null; roomStreamGen += 1; }
     st.conn.room = 'idle';
     st.currentRoomId = roomId;
+    st.composer.to = new Set(['codex','claude']);
+    st.composer.toTouched = false;
+    st.composer.work = false;
     st.panel = null;
     st.attention = null;
     st.sidebarOpen = false;
@@ -1429,7 +1433,7 @@
     if (sentText === null || store.sget(`agentchat.draft.${roomId}`) === sentText) store.sset(`agentchat.draft.${roomId}`, '');
     if (st.currentRoomId === roomId && $('input') && (sentText === null || $('input').value === sentText)) {
       $('input').value = '';
-      st.composer.to = new Set(AGENTS);
+      st.composer.to = new Set(['codex','claude']);
       st.composer.toTouched = false;
       st.composer.work = false;
       autoGrow();
@@ -1488,7 +1492,8 @@
     const c = control();
     if (!c) return t('没有打开群');
     if (c.currentWork) return t('本群已有进行中的任务：{0}', c.currentWork.objective);
-    const unbound = c.members.filter((m) => !m.binding);
+    if (!st.composer.to.size) return t('至少选一位');
+    const unbound = [...st.composer.to].filter(a=>!c.members.some(m=>m.agent===a && m.binding)).map(agent=>({agent}));
     if (unbound.length) return t('{0} 还没进群', unbound.map((m) => NAMES[m.agent]).join(t('、')));
     return null;
   }
@@ -1499,7 +1504,7 @@
     if (reason) { flash(reason, 'warn'); return; }
     if (!writable() || st.ops.has(rk('send'))) return;
     const objective = ($('work-objective').value || text.split('\n')[0]).trim().slice(0, 240);
-    const expectedBindings = Object.fromEntries(c.members.map((m) => [m.agent, m.binding.id]));
+    const expectedBindings = Object.fromEntries(c.members.filter(m => st.composer.to.has(m.agent)).map((m) => [m.agent, m.binding.id]));
     runOp(rk('send'), roomPath('/work'), {
       operationId: uuid(), expectedGate: c.room.gate, expectedBindings, text, attachmentIds: files.map((a) => a.id),
       objective, ...workSettings(st.composer.preset, st.composer.hours),
@@ -2019,14 +2024,14 @@
       h('section', { class: 'about' },
         h('div', { class: 'about-head' }, brandMark(),
           h('div', null, h('div', { class: 'about-name' }, h('strong', null, PRODUCT), version),
-            h('div', { class: 'settings-hint' }, t('AI 同席 · Codex & Claude, one room')))),
+            h('div', { class: 'settings-hint' }, t('多位 AI，同一个群聊')))),
         h('ul', { class: 'about-facts' },
           h('li', null, t('作者：{0}', 'Ryan Zhang')),
           h('li', null, t('开源许可：MIT')),
           h('li', null, h('a', { href: REPO_URL, target: '_blank', rel: 'noopener noreferrer' }, 'github.com/ryan-eziar/ThreadCrew'))),
         h('ol', { class: 'about-steps' },
           h('li', null, t('新建群聊。')),
-          h('li', null, t('把进群口令分别贴到你要用的 Claude Code 和 Codex 会话里。')),
+          h('li', null, t('把各自的进群口令贴到你要使用的 AI 会话里。')),
           h('li', null, t('发消息先讨论；要它们动手改，直接说明或点「开工」。'))),
         h('button', { type: 'button', class: 'btn', onclick: copyDiagnostics }, icon('copy', 14), t('复制诊断信息'))),
       UPDATES_SUPPORTED ? updateSection() : null,
@@ -2099,7 +2104,7 @@
       n('uncertainDeliveries') ? t('不确定是否送到的不会自动重发。') : null,
       n('inFlightDeliveries') ? t('已经在生成的回复会在代理自己的应用里继续。') : null,
     ].filter(Boolean);
-    lines.push(h('p', null, [t('已保存的消息和任务记录都会保留，Codex 和 Claude 自己的会话也不会被关掉。'), ...after].join(' ')));
+    lines.push(h('p', null, [t('已保存的消息和任务记录都会保留，各个 AI 的原会话也不会被关掉。'), ...after].join(' ')));
     const local = unsentHere();
     if (local.rooms) lines.push(h('p', { class: 'quit-warn' }, t('这个窗口里有没发出的文字（{0} 个群），退出后会丢失。', local.rooms)));
     if (local.files) lines.push(h('p', { class: 'quit-warn' }, t('还有 {0} 个已添加、没发出的附件，重新打开后要再添加。', local.files)));
@@ -2466,7 +2471,7 @@
   }
 
   function updateLines(u, preview, previewError) {
-    const lines = [h('p', null, t('ThreadCrew 会停下来安装新版本，再自己重新启动，所有群会暂停一会儿。已保存的消息和任务记录都会保留，Codex 和 Claude 自己的会话也不会被关掉。'))];
+    const lines = [h('p', null, t('ThreadCrew 会停下来安装新版本，再自己重新启动，所有群会暂停一会儿。已保存的消息和任务记录都会保留，各个 AI 的原会话也不会被关掉。'))];
     if (u.installKind === 'git') lines.push(h('p', null, t('这份是官方 Git 仓库的副本：会快进到 v{0} 的正式版本标签，并核对文件和发布清单一致。', u.latestVersion)));
     else if (u.installKind === 'zip') lines.push(h('p', null, t('只替换 ThreadCrew 的程序文件，先校验下载的版本包；你的群、记录、附件和设置都不动，旧版本会留一份备份。')));
     if (isBusy(preview)) {
@@ -2651,7 +2656,7 @@
     const lines = [t('归档后这个群不再收发，两个席位会空出来。')];
     if (c.pendingCount) lines.push(t('还在排队的 {0} 条会取消。', c.pendingCount));
     if (running) lines.push(t('{0} 可能仍在生成，回来后标迟到、不转发。', (c.possibleRunningAgents || []).map((a) => NAMES[a]).join(t('、')) || running + t(' 条')));
-    lines.push(t('归档不会关闭 Codex/Claude 的会话，历史会保留，可以随时恢复。'));
+    lines.push(t('归档不会关闭 AI 原会话，历史会保留，可以随时恢复。'));
     if (!(await askConfirm({ title: t('归档「{0}」？', c.room.name), body: lines, confirm: t('归档'), danger: true }))) return;
     runOp(rk('archive'), roomPath('/archive'), {
       operationId: uuid(), expectedRoomVersion: c.room.version, expectedGate: c.room.gate, acknowledgePossibleRunning: running > 0,
@@ -2708,7 +2713,7 @@
   // (paths from the broker's hint, quoted) and the manual to read first. Written in the user's voice.
   // An empty seat's line also carries that seat's own join version, so the other agent joining first
   // does not void it; a broker without one keeps the strict room gate alone.
-  function joinLine(m) {
+  function joinLine(m, reconnect = false) {
     const c = control();
     const hint = m.joinHint || {};
     const gate = hint.expectedGate || c.room.gate;
@@ -2720,6 +2725,11 @@
       `--session ${t('<你当前原生会话的 ID>')}`, `--expected-binding ${expected}`, `--gate-segment ${gate.segmentId}`,
       `--gate-version ${gate.version}`, joinVersion ? `--join-version ${joinVersion}` : null,
       hint.runtimeDir ? `--runtime-dir ${quote(hint.runtimeDir)}` : null].filter(Boolean).join(' ');
+    if (m.agent === 'antigravity') {
+      const helper = (hint.helperPath || 'chat.mjs').replace(/chat\.mjs$/, 'src/antigravity.mjs');
+      const line = cmd.replace((hint.helperPath ? quote(hint.helperPath) : 'chat.mjs') + ' join', quote(helper) + ' connect') + (reconnect ? ' --reconnect' : '');
+      return t('请在当前 Antigravity 桌面会话中加入 ThreadCrew。用当前会话的完整 ID 替换占位符，无法确认 ID 时请停下。此命令会为该会话启用一个本地收信助手。\n{0}', line);
+    }
     const where = hint.helperPath ? '' : t('在 {0} ', hint.projectDir || t('ThreadCrew 的安装目录'));
     return withWaitRule(m, t('请进群「{0}」（room: {1}）：{2}运行 {3}。进群后先读 {4}，按里面的说明收发消息。如果提示 GATE_CHANGED 或 JOIN_CHANGED，请让我重新复制这句。',
       c.room.name, c.room.id, where, cmd, hint.protocolPath || 'docs/AGENT_PROTOCOL.md'));
@@ -3041,7 +3051,7 @@
     return h('span', { class: `chip tone-${tone}` }, h('span', { class: 'dot', 'aria-hidden': 'true' }), parts);
   }
 
-  const MENTION_RE = /[@＠](codex|claude)(?![A-Za-z])/gi;
+  const MENTION_RE = /[@＠](codex|claude|antigravity)(?![A-Za-z])/gi;
   function markMentions(root) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode: (n) => (n.parentElement && n.parentElement.closest('code, pre, .md-code') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
@@ -3247,7 +3257,7 @@
   function discussionReason(c, cand) {
     const code = cand.availability.reason;
     if (['MEMBER_NOT_READY', 'NO_BINDING', 'NO_CONNECTION', 'WAITER_UNARMED', 'WAIT_EXPIRED', 'AWAITING_REPLY', 'NATIVE_BUSY'].includes(code)) {
-      const blocked = c.members.filter((m) => !m.canReceive);
+      const blocked = c.members.filter((m) => m.agent !== 'antigravity' && !m.canReceive);
       if (blocked.length) return blocked.map((m) => memberBlockText(m, true, dueNow(m.agent))).join(t('、'));
     }
     return reasonText(code);
@@ -3595,13 +3605,13 @@
   // The open room's members who need reconnecting, in plain view until they are actually back (the
   // broker reports a live wait or connection again; copying the line proves nothing).
   function reconnectButton(m) {
-    const app = m.agent === 'claude' ? 'Claude Code' : 'Codex';
+    const app = m.agent === 'antigravity' ? 'Antigravity' : m.agent === 'claude' ? 'Claude Code' : 'Codex';
     return btn([icon('copy', 14), t('复制重连口令')], async () => {
       if (await copyText(reconnectLine(m))) flash(t('已复制。请贴回原来的 {0} 会话。', app));
     }, { class: 'btn reconnect-copy' });
   }
   async function copyResume(m) {
-    const app = m.agent === 'claude' ? 'Claude Code' : 'Codex';
+    const app = m.agent === 'antigravity' ? 'Antigravity' : m.agent === 'claude' ? 'Claude Code' : 'Codex';
     if (await copyText(resumeLine(m, control().room.name))) flash(t('已复制。请贴回原来的 {0} 会话，它会接着回复没回的消息。', app));
   }
   // One agent confirmed that Ryan's message asks them to start once they agree, and waits for the
@@ -3611,7 +3621,7 @@
   function pendingKickoffView(p) {
     if (!p) return null;
     const done = (p.confirmations || []).map((x) => x.agent);
-    const waiting = AGENTS.filter((a) => !done.includes(a));
+    const waiting = AGENTS.filter((a) => a !== 'antigravity' && !done.includes(a));
     if (p.state === 'waiting_peer') {
       return { tone: 'info', title: t('{0} 确认可以开工，在等 {1} 确认', done.map((a) => NAMES[a]).join(t('、')), waiting.map((a) => NAMES[a]).join(t('、'))),
         text: t('两位都确认后，群会自动开工，用标准额度，随时可以停止。不想开工的话，发一条新消息就会取消。') };
@@ -3645,7 +3655,7 @@
     const key = [c.instanceId, c.room.id, ...due.map((m) => `${m.binding.id}:${m.state}:${m.reconnectHint.expectedGate.segmentId}:${m.reconnectHint.expectedGate.version}`)].join('|');
     if (reconnectCache.key === key) return reconnectCache.node;
     const node = h('div', { class: 'reconnect', 'data-kind': 'reconnect', role: 'status' }, due.map((m) => {
-      const app = m.agent === 'claude' ? 'Claude Code' : 'Codex';
+      const app = m.agent === 'antigravity' ? 'Antigravity' : m.agent === 'claude' ? 'Claude Code' : 'Codex';
       return h('div', { class: `reconnect-row tone-${reconnectView(m).tone}` },
         avatar(m.agent, 'sm'),
         h('div', { class: 'reconnect-text' },
@@ -3789,7 +3799,7 @@
   function roomItem(r) {
     const current = r.id === st.currentRoomId;
     const typing = (r.members || []).filter((m) => ['busy', 'notified'].includes(m.state)).map((m) => NAMES[m.agent]);
-    const unready = (r.members || []).filter((m) => m.state === 'unbound').length === 2;
+    const unready = (r.members || []).every((m) => m.state === 'unbound');
     const preview = typing.length
       ? h('span', { class: 'room-preview is-typing' }, t('{0} 正在回复…', typing.join(t('、'))))
       : h('span', { class: 'room-preview' }, r.latestPreview ? snippet(r.latestPreview, 60) : unready ? t('还没有人进群') : t('还没有消息'));
@@ -3842,7 +3852,7 @@
     const creating = actionState('create-room');
     fill(sidebarParts.top,
       h('button', { type: 'button', class: 'sidebar-brand', title: t('关于 {0}', PRODUCT), onclick: openSettings },
-        brandMark(), h('span', { class: 'brand-text' }, h('strong', null, PRODUCT), h('span', null, t('AI 同席 · Codex & Claude')))),
+        brandMark(), h('span', { class: 'brand-text' }, h('strong', null, PRODUCT), h('span', null, t('多位 AI 同席')))),
       archived ? null : h('div', { class: 'sidebar-new' }, creating || h('button', { type: 'button', class: 'new-room', onclick: createRoom, disabled: !connected(), title: t('新建一个群聊') }, icon('plus', 16), t('新建群聊'))));
     if (archived) renderArchivedPane(sidebarParts.main);
     else {
@@ -3983,11 +3993,11 @@
   function connectCards(c) {
     return h('div', { class: 'connect' },
       linkHero(Object.fromEntries(AGENTS.map((a) => [a, Boolean((c.members.find((m) => m.agent === a) || {}).binding)])), true),
-      h('div', { class: 'empty-title' }, t('先把 Codex 和 Claude 连进来')),
+      h('div', { class: 'empty-title' }, t('选择要连接的 AI')),
       h('div', { class: 'connect-cards' }, AGENTS.map((a) => {
         const m = c.members.find((x) => x.agent === a) || { agent: a, state: 'unbound' };
         const mv = memberView(m);
-        const app = a === 'claude' ? 'Claude Code' : 'Codex';
+        const app = a === 'antigravity' ? 'Antigravity' : a === 'claude' ? 'Claude Code' : 'Codex';
         return h('div', { class: `connect-card${m.binding ? ' is-in' : ''}` },
           h('div', { class: 'connect-head' }, avatar(a, 'sm'), h('strong', null, app),
             h('span', { class: `connect-state tone-${m.binding ? mv.tone : 'off'}` }, h('span', { class: 'dot', 'aria-hidden': 'true' }),
@@ -4411,8 +4421,9 @@
     input.disabled = !c || c.room.lifecycle !== 'open';
     const only = st.composer.to.size === 1 ? NAMES[[...st.composer.to][0]] : null;
     input.placeholder = !c ? t('先在左边选一个群') : c.room.lifecycle !== 'open' ? t('这个群已归档')
-      : st.composer.work ? t('写清楚要他们一起完成什么，发出后两位会先接单')
-      : only ? t('只发给 {0}…', only) : t('给 Codex 和 Claude 发消息，输入 @ 可以只发给一位');
+      : st.composer.work ? t('选择参与者，写下本次任务')
+      : only ? t('只发给 {0}…', only) : t('给选中的 AI 发消息，输入 @ 指定成员');
+    $('recipient-label').textContent = st.composer.work ? t('参与者') : t('发给');
     const workToggle = $('work-toggle');
     workToggle.setAttribute('aria-pressed', String(st.composer.work));
     renderDiscussButton(c);
@@ -4489,7 +4500,7 @@
     } else if (st.composer.work) {
       const [rq, wk] = PRESETS[st.composer.preset];
       content = st.composer.preset === 'unlimited' ? t('无限模式：不限时长、请求和唤醒次数，直到完成或你停止。仅限本次授权的任务。')
-        : t('开工后两位可以在本群直接互相请求、审查：最多 {0} 条请求、{1} 次额外唤醒，{2} 小时内有效，随时可以停止。', rq, wk, st.composer.hours);
+        : t('本次任务最多 {0} 条请求、{1} 次额外唤醒，{2} 小时内有效，随时可以停止。', rq, wk, st.composer.hours);
     } else if (c.room.state === 'stopped') {
       content = t('已停止。发新消息会开始新的一段，已取消的消息不会恢复。');
     } else {
@@ -4582,7 +4593,7 @@
   }
 
   // Typing @ (or ＠) offers Codex and Claude; ↑↓ choose, Enter or Tab insert, Esc closes.
-  const MENTION_KEYS = { codex: ['codex', 'cx'], claude: ['claude', 'cl'] };
+  const MENTION_KEYS = { codex: ['codex', 'cx'], claude: ['claude', 'cl'], antigravity: ['antigravity', 'ag'] };
   function mentionQuery() {
     const t = $('input');
     if (t.selectionStart !== t.selectionEnd) return null;
@@ -4644,8 +4655,8 @@
   function onInput() {
     const text = $('input').value;
     const mentioned = AGENTS.filter((a) => new RegExp(`[@＠]${NAMES[a]}(?![A-Za-z])`, 'i').test(text));
-    if (mentioned.length) { st.composer.to = new Set(mentioned); st.composer.toTouched = false; }
-    else if (!st.composer.toTouched) st.composer.to = new Set(AGENTS);
+    if (mentioned.length && !(st.composer.work && st.composer.toTouched)) { st.composer.to = new Set(mentioned); st.composer.toTouched = false; }
+    else if (!st.composer.toTouched) st.composer.to = new Set(['codex','claude']);
     const v = view();
     if (v) v.draft = text;
     store.sset(`agentchat.draft.${st.currentRoomId}`, text);
@@ -4726,12 +4737,12 @@
               h('button', { type: 'button', id: 'attach', class: 'icon-btn attach-btn', title: t('添加附件：图片、PDF、文本，也可以拖进来或粘贴截图'), 'aria-label': t('添加附件') }, icon('clip', 18)),
               h('input', { type: 'file', id: 'attach-input', multiple: true, accept: UPLOAD_ACCEPT, hidden: true }),
               h('div', { class: 'recipients', role: 'group', 'aria-label': t('发给谁') },
-                h('span', { class: 'recipients-label' }, t('发给')),
+                h('span', { class: 'recipients-label', id: 'recipient-label' }, t('发给')),
                 AGENTS.map((a) => h('button', { id: `to-${a}`, class: `to to-${a}`, type: 'button', 'aria-pressed': 'true', title: t('点一下切换是否发给 {0}', NAMES[a]) }, avatar(a, 'xs'), NAMES[a])),
                 h('span', { id: 'to-hint', class: 'to-hint', 'aria-live': 'polite' })),
               h('span', { class: 'bar-sep', 'aria-hidden': 'true' }),
               h('button', { type: 'button', id: 'discuss-toggle', class: 'tool-toggle', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, icon('chat', 14), h('span', { id: 'discuss-label' }, t('让他们讨论'))),
-              h('button', { type: 'button', id: 'work-toggle', class: 'tool-toggle', 'aria-pressed': 'false', title: t('开工：让 Codex 和 Claude 在本群直接互相请求、审查，带额度和期限') }, icon('zap', 14), t('开工')),
+              h('button', { type: 'button', id: 'work-toggle', class: 'tool-toggle', 'aria-pressed': 'false', title: t('仅让选中的 AI 开工') }, icon('zap', 14), t('开工')),
               h('span', { class: 'bar-spacer' }),
               h('span', { class: 'kbd-hint', 'aria-hidden': 'true' }, t('Enter 发送 · Shift+Enter 换行')),
               h('button', { id: 'send', class: 'primary', type: 'button', disabled: true, 'aria-label': t('发送') }, icon('send', 18)))),

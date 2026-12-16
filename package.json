@@ -1,9 +1,9 @@
 {
   "name": "threadcrew",
-  "version": "0.3.7",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "One local room for you and your existing Codex and Claude sessions",
+  "description": "One local room for you and your existing Codex, Claude and Antigravity sessions",
   "engines": {
     "node": ">=22.16.0 <23 || >=24.0.0 <25"
   },

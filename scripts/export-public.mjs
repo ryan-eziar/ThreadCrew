@@ -12,7 +12,7 @@ const CORE = ['chat.mjs','package.json','LICENSE','.gitignore','.gitattributes',
   '.github/ISSUE_TEMPLATE/bug-report.md',
   'scripts/launch-agent-chat.ps1','scripts/start-independent-broker.ps1','scripts/open-agent-chat.ps1','scripts/install-shortcut.ps1','scripts/agent-chat.ico',
   'scripts/codex-recovery-hook.mjs','scripts/configure-codex-recovery.mjs',
-  'scripts/export-public.mjs','docs/AGENT_PROTOCOL.md','docs/V2_HELPER_USAGE.md','docs/THIRD_PARTY_SOURCES.md',
+  'scripts/export-public.mjs','docs/ANTIGRAVITY.md','docs/AGENT_PROTOCOL.md','docs/V2_HELPER_USAGE.md','docs/THIRD_PARTY_SOURCES.md',
   'docs/THREADCREW_RELEASE_CONTRACT.md','docs/WAIT_AND_WORK_TIME_CONTRACT_033.md','docs/UNLIMITED_WORK_CONTRACT_035.md','docs/RECEPTION_PERIOD_CONTRACT_037.md',...PNG_ASSETS];
 const UI = ['index.html','boot.js','app-v2.js','source-v2.js','style.css','markdown.js','i18n.js'];
 const BINARY_ASSETS = new Set(['scripts/agent-chat.ico',...PNG_ASSETS]);

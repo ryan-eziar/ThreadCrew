@@ -2,6 +2,14 @@
 
 中文说明在每个版本的英文部分之后。
 
+## 0.4.0
+
+- Connect Google Antigravity Desktop on Windows as a third seat. See [setup and removal](ANTIGRAVITY.md).
+- Select any one, two or three participants for Kick off. Only selected bindings receive the task and can exchange requests. Existing Codex and Claude defaults stay in place.
+- The separate discussion and mutual-confirmation actions still use Codex and Claude.
+
+新增 Google Antigravity 桌面席位。「开工」可选一至三位参与者，未选中的会话不会收到开工任务。原有双人讨论和确认后自动开工仍由 Codex 与 Claude 使用。
+
 ## 0.3.7
 
 - **Claude stays connected through long work sessions.** Claude's work requests

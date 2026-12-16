@@ -47,6 +47,29 @@ async function fixture(t, options = {}) {
   return { broker, work, roomId, codex, claude, gate, begin, accept, request, handoff, runtimeDir };
 }
 
+test('compaction recovery reads current work mail without claims, preserves original claims and excludes completed replies',async t=>{
+  const f=await fixture(t),started=await f.begin();
+  await f.accept(started,'codex');await f.accept(started,'claude','synthetic-recovery-accept');
+  const request=await f.request(started.work.id,f.claude.bindingId,f.codex.bindingId,'Latest peer request: run acceptance only');
+  const data=()=>f.broker.store.read(sql=>sql.all('SELECT id,version,data_json FROM work_requests WHERE work_id=? ORDER BY request_number',[started.work.id]));
+  const before=await data(),peek=await f.broker.resumeBinding(f.roomId,f.codex.bindingId);
+  assert.equal(peek.workInbox[0].requestId,request.requestId);assert.equal(peek.workInbox[0].text,'Latest peer request: run acceptance only');
+  assert.equal(peek.workInbox[0].claimId,null);assert.deepEqual(await data(),before,'Resume does not claim or acknowledge queued mail');
+  const claim=(await f.work.agent('checkpoint',f.roomId,started.work.id,f.codex.bindingId,{operationId:op('recovery-claim')})).items[0];
+  const claimed=await data(),recovered=await f.broker.resumeBinding(f.roomId,f.codex.bindingId);
+  assert.equal(recovered.workInbox[0].claimId,claim.claimId);assert.deepEqual(await data(),claimed);
+  const responseBody={operationId:op('recovery-answer'),requestId:request.requestId,claimId:claim.claimId,text:'Acceptance verified',attachmentIds:[]};
+  const answer=await f.work.agent('responses',f.roomId,started.work.id,f.codex.bindingId,responseBody);
+  assert.equal((await f.work.agent('responses',f.roomId,started.work.id,f.codex.bindingId,responseBody)).replyId,answer.replyId);
+  assert.deepEqual((await f.broker.resumeBinding(f.roomId,f.codex.bindingId)).workInbox,[],'An answered request must not be offered for answering again');
+  const recipient=await f.broker.resumeBinding(f.roomId,f.claude.bindingId);
+  assert.equal(recipient.workInbox[0].kind,'response');assert.equal(recipient.workInbox[0].text,'Acceptance verified');
+  const replyClaim=(await f.work.agent('checkpoint',f.roomId,started.work.id,f.claude.bindingId,{operationId:op('response-recovery-claim')})).items[0];
+  assert.equal((await f.broker.resumeBinding(f.roomId,f.claude.bindingId)).workInbox[0].claimId,replyClaim.claimId);
+  await f.work.agent('received',f.roomId,started.work.id,f.claude.bindingId,{operationId:op('response-recovery-received'),requestId:request.requestId,claimId:replyClaim.claimId});
+  assert.deepEqual((await f.broker.resumeBinding(f.roomId,f.claude.bindingId)).workInbox,[],'Already received responses are not re-delivered by recovery');
+});
+
 test('accepted work never hides an expired Claude seat reconnect hint',async t=>{
   let now=Date.parse('2026-10-03T00:00:00Z');
   const f=await fixture(t,{clock:()=>now}),started=await f.begin();

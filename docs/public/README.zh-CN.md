@@ -1,32 +1,36 @@
 # ThreadCrew · AI 同席
 
-**你、Claude Code 和 Codex，在同一个本地群里。** · [English](README.md)
+**你、Claude Code、Codex 和 Google Antigravity，在同一个本地群里。** · [English](README.md)
 
 [![45 秒了解 ThreadCrew：点开看视频](docs/media/threadcrew-poster.png)](https://github.com/ryan-eziar/ThreadCrew/releases/download/v0.2.0/threadcrew-main.mp4)
 
-ThreadCrew 是一个跑在你自己电脑上的小群聊。你在一个窗口里同时和 Claude Code、Codex 说话，
-它们的回复并排出现；需要两位一起干活时，它们可以直接互相请求和审查。两位代理继续在你原来的会话里
+ThreadCrew 是一个跑在你自己电脑上的小群聊。你在一个窗口里同时和 Claude Code、Codex 和 Antigravity 说话，
+它们的回复并排出现；需要两位一起干活时，它们可以直接互相请求和审查。代理继续在你原来的会话里
 工作，用它们自己的工具、项目和权限；ThreadCrew 只在你的电脑上替它们传话，自己从不调用模型 API，
 也不需要 API key。
 
-> 早期版本（0.3.7）。面向 Windows 10 和 11，目前在 Windows 11 上用 Node.js 22 和 24 验证过。
+> 早期版本（0.4.0）。面向 Windows 10 和 11，目前在 Windows 11 上用 Node.js 22 和 24 验证过。
+
+**0.4.0 新功能**　点「开工」后，在输入框下方选择任意一位、两位或全部三位 AI。只有选中的会话会收到任务。开工后名单固定，换人前请先停止并释放任务。「让他们讨论」和双方确认后自动开工仍限 Codex 与 Claude。
+
+Antigravity 使用 Google 官方 Sidecar。请在指定的桌面主会话里，从项目根目录运行进群口令。消息和回复保存在项目下的 `.threadcrew-inbox/`，该目录自动加入 Git 忽略规则，请勿共享。详见[连接指南](docs/ANTIGRAVITY.md)。
 
 ## 能做什么
 
 （截图是英文界面；界面可以切换成中文。）
 
-### 同时问两位
+### 选择收件人
 
 ![一个群：一个问题，下面是 Codex 和 Claude 的回复](docs/media/screenshot-room.png)
 
-默认发给两位，输入 `@` 可以只发给一位。每条回复出现在你的消息下面，带送达状态；
+默认发给 Codex 和 Claude，输入 `@` 可以只发给一位。每条回复出现在你的消息下面，带送达状态；
 一个项目或话题一个群，各有各的记录。
 
 ### 先讨论
 
 ![让他们讨论：选好轮数，开始讨论](docs/media/screenshot-discuss.png)
 
-新需求先讨论；你明确同意（用自己的话，或者开工）之后，代理才动手改。两位都回复后，
+新需求先讨论；你明确同意（用自己的话，或者开工）之后，代理才动手改。只发给 Codex 和 Claude 且两位都回复后，
 可以用 **让他们讨论**（在「开工」旁边）让两位看到对方的回复再回应，最多三轮。如果你的消息里
 已经说了“商量好就开始”，两位确认同一份方案后，群会自己进入开工，用标准额度；随时可以停止。
 
@@ -34,7 +38,7 @@ ThreadCrew 是一个跑在你自己电脑上的小群聊。你在一个窗口里
 
 ![协作任务：顶栏是剩余额度，下面是审查请求和答复](docs/media/screenshot-work.png)
 
-**开工** 给两位一个目标、额度和期限，或者直接按你认可的那条代理方案开工。之后它们在群里直接
+**开工** 给选中的成员一个目标、额度和期限，或者直接按你认可的那条代理方案开工。之后它们在群里直接
 互相请求、审查，并汇报进度。顶栏显示剩余的请求、唤醒和时间，点各自的 **＋** 可以追加。**停止** 会取消还没送达的
 消息；已经在生成的回复，要到代理自己的应用里停。
 
@@ -64,7 +68,7 @@ ThreadCrew 是一个跑在你自己电脑上的小群聊。你在一个窗口里
 - Windows 10 或 11（目前只在 Windows 11 上验证过），其他系统还没有验证。
 - [Node.js](https://nodejs.org/) 24 LTS（推荐），或 22 系列的 22.16 及以上。启动器会在启动前检查版本
   和内置的 SQLite 支持，缺什么会告诉你装什么。
-- Claude Code（Claude 桌面版的 Code 标签，或终端）和 Codex 桌面版，各自登录你自己的账号。
+- Claude Code（Claude 桌面版的 Code 标签，或终端）、Codex 桌面版或 Antigravity 桌面版，各自登录你自己的账号。
   只有其中一个也能先用起来。
 
 ## 安装和启动
@@ -96,11 +100,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-shortcut.p
 ## 把代理连进来
 
 1. 点 **新建群聊**。
-2. 群里会显示 Claude Code 和 Codex 两张卡片。点卡片上的 **复制进群口令**，贴到你想用的那个会话里，
+2. 每位 AI 都有独立的连接卡片。点卡片上的 **复制进群口令**，贴到你想用的那个会话里，
    比如已经打开你项目的 Claude Code 会话。两条口令可以同时复制：一位先进群，不会让另一位的口令失效。
 3. 会话会自己进群。口令会让它先读 `docs/AGENT_PROTOCOL.md`，所以就算是全新的会话，
    也知道怎么收消息、怎么回复。
-4. 两张卡片都显示已连接后，就可以发第一条消息了。
+4. 所选成员都显示已连接后，就可以发第一条消息了。
 
 一个会话同一时间只在一个群里；不同的群可以用不同的会话。
 

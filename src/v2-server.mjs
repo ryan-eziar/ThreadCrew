@@ -10,7 +10,7 @@ import { updateError } from './update-package.mjs';
 import { bearer, sameToken, secret, commonHeaders, identifier, fields, injectBootstrap, jsonBody, validateGate, atomicJson, rejectQuery } from './broker-server.mjs';
 
 export const API_VERSION = 'agent-chat.window.v2';
-const ROLES = ['codex', 'claude'];
+const ROLES = ['codex', 'claude', 'antigravity'];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 const hash = value => createHash('sha256').update(value).digest('hex');
 const fail = (code, status = 409) => { throw Object.assign(new Error(code), { code, status, outcome: 'rejected' }); };
@@ -372,7 +372,7 @@ export async function createV2Server({ broker, work = null, runtimeDir, projectD
           markMutation();
           const result = await work.agent(method, roomId, workId, b.bindingId, body);
           // A checkpoint can reserve claims before a concurrent Stop; recheck at the actual body write.
-          const leaseExpired=method==='checkpoint'&&b.agent==='claude'&&Date.parse(result.work.participants.find(p=>p.bindingId===b.bindingId)?.leaseDeadlineAt)<=work.clock();
+          const leaseExpired=method==='checkpoint'&&b.agent!=='codex'&&Date.parse(result.work.participants.find(p=>p.bindingId===b.bindingId)?.leaseDeadlineAt)<=work.clock();
           if (method === 'checkpoint' && result.items?.length && (leaseExpired||!broker.isWriteAllowed(roomId, b.bindingId, result.work.segmentId) || workExpired(result.work, work.clock()))) {
             await work.checkpointWithheld(roomId,workId,b.bindingId,result);
             const code=leaseExpired?'WAIT_EXPIRED':'ROOM_STOPPED';
